@@ -143,12 +143,7 @@ P.enhanced = {
 			checkPlayer = false,
 			modifier = "SHIFT",
 			tiers = {
-				["DS"] = true,
-				["FL"] = true,
-				["BH"] = true,
-				["TOTFW"] = true,
-				["BT"] = true,
-				["BWD"] = true,
+    ["RS"]=true,["ICC"]=true,["ToC"]=true,["Ulduar"]=true,
 			},
 		},
 	},

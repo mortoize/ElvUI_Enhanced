@@ -7,7 +7,7 @@ local strjoin = strjoin
 local UnitExists = UnitExists
 
 local displayString, db = ""
-local curMin, curMax
+
 
 local function OnUpdate(self, elapsed)
 	self.timeSinceLastUpdate = (self.timeSinceLastUpdate or 0) + elapsed
@@ -17,15 +17,16 @@ local function OnUpdate(self, elapsed)
 	self.timeSinceLastUpdate = 0
 
 	if not UnitExists("target") then
+  self.rangeMin,self.rangeMax,self.rangeKnown=nil,nil,nil;self.text:SetText("")
 		return
 	end
 
 	local minRange, maxRange = LRC:GetRange("target")
-	if minRange == curMin and maxRange == curMax then
+	if self.rangeKnown and minRange == self.rangeMin and maxRange == self.rangeMax then
 		return
 	end
 
-	curMin, curMax = minRange, maxRange
+	self.rangeMin,self.rangeMax,self.rangeKnown=minRange,maxRange,true
 
 	if minRange and maxRange then
 		if db.NoLabel then
@@ -39,7 +40,7 @@ local function OnUpdate(self, elapsed)
 end
 
 local function OnEvent(self)
-	curMin, curMax = nil, nil
+	self.rangeMin,self.rangeMax,self.rangeKnown=nil,nil,nil
 
 	if UnitExists("target") then
 		self.timeSinceLastUpdate = 20000
@@ -49,11 +50,9 @@ local function OnEvent(self)
 end
 
 local function ApplySettings(self, hex)
-	if not db then
-		db = E.global.datatexts.settings[self.name]
-	end
+	db = E.global.datatexts.settings[self.name]
 
-	curMin, curMax = nil, nil
+	self.rangeMin,self.rangeMax,self.rangeKnown=nil,nil,nil
 	displayString = strjoin("", db.NoLabel and "" or "%s: ", hex, "%d|r - ", hex, "%d|r")
 end
 

@@ -438,7 +438,7 @@ function ENP:AddBubbleMessage(frame, msg, author, guid)
 	end
 
 	if msg then
-		rebuiltString = gsub(rebuiltString or msg, "{([^}]+)}", replaceIconTags)
+		rebuiltString = rebuiltString or msg -- Preserve original icon tags; class-name coloring above remains active.
 	end
 
 	if rebuiltString then

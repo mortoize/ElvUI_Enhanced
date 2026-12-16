@@ -1,4 +1,5 @@
 local E, L, V, P, G = unpack(ElvUI)
+local Lease=E.Mortoize.MinimapLease
 local MBG = E:NewModule("Enhanced_MinimapButtonGrabber", "AceHook-3.0", "AceTimer-3.0")
 
 local pairs, ipairs = pairs, ipairs
@@ -121,7 +122,7 @@ function MBG:GetVisibleList()
 	local t = {}
 
 	for _, button in ipairs(self.skinnedButtons) do
-		if button:IsVisible() then
+		if button.mortoizeEnhancedLease and button.mortoizeEnhancedLease.active and button:IsVisible() then
 			tinsert(t, button)
 		end
 	end
@@ -130,14 +131,17 @@ function MBG:GetVisibleList()
 end
 
 local function GetFrameChildren(frame)
-	return { frame:GetChildren() }
+	if frame:GetNumChildren()>1024 then return nil end
+ return { frame:GetChildren() }
 end
 
 function MBG:GrabMinimapButtons()
+ local refresh=GetTime()>=(self.mortoizeRescanAt or 0)
+ local overflow=false
 	for _, frame in ipairs(self.minimapFrames) do
 		local numChildren = frame:GetNumChildren()
 
-		if numChildren ~= self.numChildren[frame] then
+		if numChildren ~= self.numChildren[frame] or refresh then
 			-- GetChildren() returns every child at once; addons like Questie parent
 			-- thousands of pin frames to the Minimap, and past ~8000 children the
 			-- call itself throws "Stack overflow". Guard it and skip the frame
@@ -146,7 +150,7 @@ function MBG:GrabMinimapButtons()
 
 			self.numChildren[frame] = numChildren
 
-			if success then
+			if success and type(children)=="table"then
 				for i = 1, #children do
 					local object = children[i]
 
@@ -154,10 +158,23 @@ function MBG:GrabMinimapButtons()
 						self:SkinMinimapButton(object)
 					end
 				end
+   else overflow=true
 			end
 		end
 	end
 
+	if refresh then self.mortoizeRescanAt=GetTime()+10 end
+ if overflow and not self.treeScan then
+  self.treeScan=E.Mortoize:NewTreeScan('Enhanced.minimap.children',self.minimapFrames,1,function(button)
+   if button:IsObjectType('Button')then MBG:SkinMinimapButton(button)end
+  end)
+  self.scanFrame=self.scanFrame or CreateFrame('Frame')
+  self.scanFrame:SetScript('OnUpdate',function(frame)
+   if InCombatLockdown()then return end
+   if MBG.treeScan:Step()then MBG.treeScan=nil;frame:SetScript('OnUpdate',nil)end
+   if MBG.needUpdate then MBG:UpdateLayout()end
+  end)
+ end
 	if AtlasButtonFrame then
 		self:SkinMinimapButton(AtlasButton)
 	end
@@ -174,7 +191,7 @@ function MBG:GrabMinimapButtons()
 end
 
 function MBG:SkinMinimapButton(button)
-	if not button or button.isSkinned then
+	if InCombatLockdown() or not button or button.isSkinned then
 		return
 	end
 
@@ -183,6 +200,8 @@ function MBG:SkinMinimapButton(button)
 		return
 	end
 
+ local dock=_G.MortoizeCarboniteRevisited and _G.MortoizeCarboniteRevisited.MinimapDock
+ if dock and Nx and Nx:GGO().MapMMButOwn and dock:IsLauncher(button)then return end
 	if button:IsObjectType("Button") then
 		local validIcon
 
@@ -211,10 +230,19 @@ function MBG:SkinMinimapButton(button)
 			end
 		end
 
+  local token=Lease:Acquire(button,'Enhanced',10,function()
+   button.mortoizeEnhancedLease=nil
+   for i=#MBG.skinnedButtons,1,-1 do if MBG.skinnedButtons[i]==button then table.remove(MBG.skinnedButtons,i)end end
+   MBG.numChildren={};MBG.needUpdate=true
+  end)
+  if not token then return end
+  button.mortoizeEnhancedLease=token
 		button:SetPushedTexture(nil)
 		button:SetHighlightTexture(nil)
 		button:SetDisabledTexture(nil)
 	end
+
+ local token=button.mortoizeEnhancedLease;if not token then return end
 
 	for i = 1, button:GetNumRegions() do
 		local region = select(i, button:GetRegions())
@@ -244,7 +272,7 @@ function MBG:SkinMinimapButton(button)
 				region:ClearAllPoints()
 				region:SetInside()
 				region:SetTexCoord(unpack(E.TexCoords))
-				button:HookScript("OnLeave", function()
+				Lease:Hook(token,button,"OnLeave", function()
 					region:SetTexCoord(unpack(E.TexCoords))
 				end)
 
@@ -263,19 +291,19 @@ function MBG:SkinMinimapButton(button)
 	button:SetScript("OnDragStart", nil)
 	button:SetScript("OnDragStop", nil)
 
-	if E.db.enhanced.minimap.buttonGrabber.mouseover then
-		button:HookScript("OnEnter", OnEnter)
-		button:HookScript("OnLeave", OnLeave)
-	end
+	Lease:Hook(token,button,"OnEnter",function(...)if E.db.enhanced.minimap.buttonGrabber.mouseover then OnEnter(...)end end)
+ Lease:Hook(token,button,"OnLeave",function(...)if E.db.enhanced.minimap.buttonGrabber.mouseover then OnLeave(...)end end)
 
 	button.__hidden = button:IsVisible() and true or false
 	button.isSkinned = true
+ Lease:Commit(token)
 	tinsert(self.skinnedButtons, button)
 
 	self.needUpdate = true
 end
 
 function MBG:UpdateLayout()
+ if InCombatLockdown()then self.needUpdate=true;return end
 	if #self.skinnedButtons == 0 then
 		return
 	end
@@ -346,6 +374,7 @@ function MBG:UpdateLayout()
 		end
 
 		self:LockButton(button)
+  Lease:Commit(button.mortoizeEnhancedLease)
 	end
 
 	self.needUpdate = false
@@ -385,12 +414,6 @@ function MBG:ToggleMouseover()
 	self.frame:SetScript("OnEnter", enter)
 	self.frame:SetScript("OnLeave", leave)
 
-	if #self.skinnedButtons > 0 then
-		for _, button in ipairs(self.skinnedButtons) do
-			button:SetScript("OnEnter", enter)
-			button:SetScript("OnLeave", leave)
-		end
-	end
 end
 
 local addonFixes = {
